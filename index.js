@@ -1,13 +1,16 @@
+
 // Imports
 const express = require('express');
 const dotenv = require('dotenv');
 const { MongoClient, ServerApiVersion } = require('mongodb');
 
-const uri = process.env.MONGODB_URI
+// Environment Configuration
+dotenv.config();
 
-
+// App Configuration
 const app = express();
-const PORT = process.env.PORT
+const PORT = process.env.PORT || 5000;
+const uri = process.env.MONGODB_URI;
 
 // MongoDB Client
 const client = new MongoClient(uri, {
@@ -25,20 +28,17 @@ async function run() {
 
         await client.db("admin").command({ ping: 1 });
 
-        console.log("Pinged your deployment. You successfully connected to MongoDB!");
+        console.log("Successfully connected to MongoDB!");
+
+        // Database and Collection
+        const database = client.db("drivefleet");
+        const carsCollection = database.collection("cars");
 
         // Root Route
         app.get('/', (req, res) => {
             res.send("Server is running fine!");
         });
 
-        // Start Server
-        app.listen(PORT, () => {
-            console.log(`Server is running on port ${PORT}`);
-        });
-
-        const database = client.db("drivefleet");
-        const carsCollection = database.collection("cars");
         // Get All Cars
         app.get('/cars', async (req, res) => {
             try {
@@ -46,14 +46,20 @@ async function run() {
 
                 res.send(cars);
             } catch (error) {
+                console.error(error);
                 res.status(500).send({
                     message: "Failed to fetch cars",
                 });
             }
         });
 
+        // Start Server
+        app.listen(PORT, () => {
+            console.log(`Server is running on port ${PORT}`);
+        });
+
     } catch (error) {
-        console.dir(error);
+        console.error("Server startup failed:", error);
     }
 }
 
