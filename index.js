@@ -3,13 +3,11 @@ const express = require('express');
 const dotenv = require('dotenv');
 const { MongoClient, ServerApiVersion } = require('mongodb');
 
-// Environment Configuration
-dotenv.config();
+const uri = process.env.MONGODB_URI
 
-// App Configuration
+
 const app = express();
-const PORT = process.env.PORT || 5000;
-const uri = process.env.MONGODB_URI;
+const PORT = process.env.PORT
 
 // MongoDB Client
 const client = new MongoClient(uri, {
