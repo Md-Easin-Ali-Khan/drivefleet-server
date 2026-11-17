@@ -1,5 +1,6 @@
 
 // Imports
+const cors = require('cors');
 const express = require('express');
 const dotenv = require('dotenv');
 const { MongoClient, ServerApiVersion } = require('mongodb');
@@ -9,6 +10,12 @@ dotenv.config();
 
 // App Configuration
 const app = express();
+
+app.use(cors({
+    origin: "http://localhost:3000",
+    credentials: true
+}));
+
 const PORT = process.env.PORT || 5000;
 const uri = process.env.MONGODB_URI;
 
