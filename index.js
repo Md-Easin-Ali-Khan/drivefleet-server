@@ -1,15 +1,20 @@
-
 // Imports
 const cors = require('cors');
 const express = require('express');
 const dotenv = require('dotenv');
-const { MongoClient, ServerApiVersion } = require('mongodb');
+const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
+const cookieParser = require('cookie-parser');
 
 // Environment Configuration
 dotenv.config();
 
 // App Configuration
 const app = express();
+
+app.use(express.json());
+app.use(cookieParser());
 
 app.use(cors({
     origin: "http://localhost:3000",
@@ -40,10 +45,144 @@ async function run() {
         // Database and Collection
         const database = client.db("drivefleet");
         const carsCollection = database.collection("cars");
+        const usersCollection = database.collection("users");
 
         // Root Route
         app.get('/', (req, res) => {
             res.send("Server is running fine!");
+        });
+
+        // User Registration
+        app.post('/register', async (req, res) => {
+            try {
+                const { name, email, photoURL, password } = req.body;
+
+                // Validate required fields
+                if (!name || !email || !password) {
+                    return res.status(400).send({
+                        message: "Please provide all required fields"
+                    });
+                }
+
+                // Password validation
+                const validPassword =
+                    /[A-Z]/.test(password) &&
+                    /[a-z]/.test(password) &&
+                    password.length >= 6;
+
+                if (!validPassword) {
+                    return res.status(400).send({
+                        message: "Password must contain uppercase, lowercase and at least 6 characters"
+                    });
+                }
+
+                // Check existing user
+                const normalizedEmail = email.trim().toLowerCase();
+
+                const existingUser = await usersCollection.findOne({
+                    email: normalizedEmail
+                });
+
+                if (existingUser) {
+                    return res.status(409).send({
+                        message: "Email is already registered"
+                    });
+                }
+
+                // Hash password
+                const hashedPassword = await bcrypt.hash(password, 10);
+
+                const newUser = {
+                    name: name.trim(),
+                    email: normalizedEmail,
+                    photoURL: photoURL || "",
+                    password: hashedPassword,
+                    createdAt: new Date()
+                };
+
+                await usersCollection.insertOne(newUser);
+
+                res.status(201).send({
+                    message: "Registration successful"
+                });
+
+            } catch (error) {
+                console.error(error);
+
+                res.status(500).send({
+                    message: "Registration failed"
+                });
+            }
+        });
+
+        // User Login
+        app.post('/login', async (req, res) => {
+            try {
+                const { email, password } = req.body;
+
+                // Validate required fields
+                if (!email || !password) {
+                    return res.status(400).send({
+                        message: "Email and password are required"
+                    });
+                }
+
+                // Find user
+                const normalizedEmail = email.trim().toLowerCase();
+
+                const user = await usersCollection.findOne({
+                    email: normalizedEmail
+                });
+
+                if (!user) {
+                    return res.status(401).send({
+                        message: "Invalid email or password"
+                    });
+                }
+
+                // Compare password
+                const isPasswordValid = await bcrypt.compare(
+                    password,
+                    user.password
+                );
+
+                if (!isPasswordValid) {
+                    return res.status(401).send({
+                        message: "Invalid email or password"
+                    });
+                }
+
+                // Generate JWT
+                const token = jwt.sign(
+                    { email: user.email },
+                    process.env.JWT_SECRET,
+                    { expiresIn: "1d" }
+                );
+
+                // Store JWT in HTTPOnly cookie
+                res.cookie("token", token, {
+                    httpOnly: true,
+                    secure: process.env.NODE_ENV === "production",
+                    sameSite: "lax",
+                    maxAge: 24 * 60 * 60 * 1000
+                });
+
+                res.status(200).send({
+                    message: "Login successful",
+                    user: {
+                        name: user.name,
+                        email: user.email,
+                        photoURL: user.photoURL
+                    }
+                });
+
+            } catch (error) {
+                console.error(error);
+
+                res.status(500).send({
+                    message: "Login failed"
+                });
+            }
         });
 
         // Get All Cars
@@ -56,6 +195,31 @@ async function run() {
                 console.error(error);
                 res.status(500).send({
                     message: "Failed to fetch cars",
+                });
+            }
+        });
+
+        // Get Single Car by ID
+        app.get('/cars/:id', async (req, res) => {
+            try {
+                const id = req.params.id;
+
+                const car = await carsCollection.findOne({
+                    _id: new ObjectId(id)
+                });
+
+                if (!car) {
+                    return res.status(404).send({
+                        message: "Car not found"
+                    });
+                }
+
+                res.send(car);
+
+            } catch (error) {
+                console.error(error);
+                res.status(500).send({
+                    message: "Failed to fetch car details"
                 });
             }
         });
