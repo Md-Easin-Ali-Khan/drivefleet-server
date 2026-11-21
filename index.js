@@ -33,6 +33,32 @@ const client = new MongoClient(uri, {
     }
 });
 
+
+const verifyToken = (req, res, next) => {
+    const token = req.cookies.token;
+
+    // Check if token exists
+    if (!token) {
+        return res.status(401).send({
+            message: "Unauthorized access"
+        });
+    }
+
+    // Verify JWT
+    jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
+        if (error) {
+            return res.status(401).send({
+                message: "Invalid or expired token"
+            });
+        }
+
+        req.user = decoded;
+
+        next();
+    });
+};
+
+
 // MongoDB Connection
 async function run() {
     try {
@@ -50,6 +76,14 @@ async function run() {
         // Root Route
         app.get('/', (req, res) => {
             res.send("Server is running fine!");
+        });
+
+        // Protected Test Route
+        app.get('/protected', verifyToken, (req, res) => {
+            res.send({
+                message: "You have accessed a protected route",
+                user: req.user
+            });
         });
 
         // User Registration
