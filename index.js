@@ -72,6 +72,7 @@ async function run() {
         const database = client.db("drivefleet");
         const carsCollection = database.collection("cars");
         const usersCollection = database.collection("users");
+        const bookingsCollection = database.collection("bookings");
 
         // Root Route
         app.get('/', (req, res) => {
@@ -254,6 +255,90 @@ async function run() {
                 console.error(error);
                 res.status(500).send({
                     message: "Failed to fetch car details"
+                });
+            }
+        });
+
+        app.post('/bookings', verifyToken, async (req, res) => {
+            try {
+                const booking = {
+                    ...req.body,
+                    userEmail: req.user.email,
+                    createdAt: new Date()
+                };
+
+                const result = await bookingsCollection.insertOne(booking);
+
+                await carsCollection.updateOne(
+                    { _id: new ObjectId(booking.carId) },
+                    { $inc: { booking_count: 1 } }
+                );
+
+                res.status(201).send({
+                    message: "Booking created successfully",
+                    bookingId: result.insertedId
+                });
+            } catch (error) {
+                res.status(500).send({
+                    message: "Failed to create booking"
+                });
+            }
+        });
+
+        app.get('/my-bookings', verifyToken, async (req, res) => {
+            try {
+                const email = req.user.email;
+
+                const bookings = await bookingsCollection
+                    .find({ userEmail: email })
+                    .toArray();
+
+                res.send(bookings);
+            } catch (error) {
+                res.status(500).send({
+                    message: "Failed to fetch bookings"
+                });
+            }
+        });
+
+        app.delete('/bookings/:id', verifyToken, async (req, res) => {
+            try {
+                const id = req.params.id;
+
+                if (!ObjectId.isValid(id)) {
+                    return res.status(400).send({
+                        message: "Invalid booking ID"
+                    });
+                }
+
+                const booking = await bookingsCollection.findOne({
+                    _id: new ObjectId(id),
+                    userEmail: req.user.email
+                });
+
+                if (!booking) {
+                    return res.status(404).send({
+                        message: "Booking not found"
+                    });
+                }
+
+                await bookingsCollection.deleteOne({
+                    _id: new ObjectId(id),
+                    userEmail: req.user.email
+                });
+
+                await carsCollection.updateOne(
+                    { _id: new ObjectId(booking.carId) },
+                    { $inc: { booking_count: -1 } }
+                );
+
+                res.send({
+                    message: "Booking cancelled successfully"
+                });
+
+            } catch (error) {
+                res.status(500).send({
+                    message: "Failed to cancel booking"
                 });
             }
         });
