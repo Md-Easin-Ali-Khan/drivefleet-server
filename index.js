@@ -220,6 +220,18 @@ async function run() {
             }
         });
 
+        app.post('/logout', (req, res) => {
+            res.clearCookie("token", {
+                httpOnly: true,
+                secure: process.env.NODE_ENV === "production",
+                sameSite: "lax",
+            });
+
+            res.send({
+                message: "Logout successful"
+            });
+        });
+
         // Get All Cars
         app.get('/cars', async (req, res) => {
             try {
@@ -233,6 +245,69 @@ async function run() {
                 });
             }
         });
+
+
+        app.post('/cars', verifyToken, async (req, res) => {
+            try {
+                const {
+                    name,
+                    brand,
+                    category,
+                    pricePerDay,
+                    image,
+                    seatCapacity,
+                    location,
+                    description,
+                    availability
+                } = req.body;
+
+                // Validate required fields
+                if (
+                    !name ||
+                    !brand ||
+                    !category ||
+                    !pricePerDay ||
+                    !image ||
+                    !seatCapacity ||
+                    !location ||
+                    !description
+                ) {
+                    return res.status(400).send({
+                        message: "Please provide all required car information"
+                    });
+                }
+
+                const carData = {
+                    name,
+                    brand,
+                    category,
+                    pricePerDay: Number(pricePerDay),
+                    image,
+                    seatCapacity: Number(seatCapacity),
+                    location,
+                    description,
+                    availability: Boolean(availability),
+                    ownerEmail: req.user.email,
+                    booking_count: 0,
+                    createdAt: new Date()
+                };
+
+                const result = await carsCollection.insertOne(carData);
+
+                res.status(201).send({
+                    message: "Car added successfully",
+                    insertedId: result.insertedId
+                });
+
+            } catch (error) {
+                console.error("Add car error:", error);
+
+                res.status(500).send({
+                    message: "Failed to add car"
+                });
+            }
+        });
+
 
         // Get Single Car by ID
         app.get('/cars/:id', async (req, res) => {
@@ -341,6 +416,12 @@ async function run() {
                     message: "Failed to cancel booking"
                 });
             }
+        });
+
+        app.get('/me', verifyToken, (req, res) => {
+            res.send({
+                email: req.user.email
+            });
         });
 
         // Start Server
