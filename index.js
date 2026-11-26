@@ -424,6 +424,24 @@ async function run() {
             });
         });
 
+        // Get cars added by the logged-in user
+        app.get('/my-cars', verifyToken, async (req, res) => {
+            try {
+                const email = req.user.email;
+
+                const myCars = await carsCollection
+                    .find({ ownerEmail: email })
+                    .toArray();
+
+                res.send(myCars);
+            } catch (error) {
+                console.error("Get my cars error:", error);
+                res.status(500).send({
+                    message: "Failed to fetch your cars"
+                });
+            }
+        });
+
         // Start Server
         app.listen(PORT, () => {
             console.log(`Server is running on port ${PORT}`);
