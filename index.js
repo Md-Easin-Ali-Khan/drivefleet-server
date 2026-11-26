@@ -442,6 +442,102 @@ async function run() {
             }
         });
 
+
+        app.put('/cars/:id', verifyToken, async (req, res) => {
+            try {
+                const { id } = req.params;
+
+                if (!ObjectId.isValid(id)) {
+                    return res.status(400).send({
+                        message: "Invalid car ID"
+                    });
+                }
+
+                const {
+                    name,
+                    brand,
+                    category,
+                    pricePerDay,
+                    image,
+                    seatCapacity,
+                    location,
+                    description,
+                    availability
+                } = req.body;
+
+                const updatedCar = {
+                    name,
+                    brand,
+                    category,
+                    pricePerDay: Number(pricePerDay),
+                    image,
+                    seatCapacity: Number(seatCapacity),
+                    location,
+                    description,
+                    availability: availability === true
+                };
+
+                const result = await carsCollection.updateOne(
+                    {
+                        _id: new ObjectId(id),
+                        ownerEmail: req.user.email
+                    },
+                    {
+                        $set: updatedCar
+                    }
+                );
+
+                if (result.matchedCount === 0) {
+                    return res.status(404).send({
+                        message: "Car not found or you are not the owner"
+                    });
+                }
+
+                res.send({
+                    message: "Car updated successfully"
+                });
+            } catch (error) {
+                console.error("Update car error:", error);
+
+                res.status(500).send({
+                    message: "Failed to update car"
+                });
+            }
+        });
+
+        app.delete('/cars/:id', verifyToken, async (req, res) => {
+            try {
+                const { id } = req.params;
+
+                if (!ObjectId.isValid(id)) {
+                    return res.status(400).send({
+                        message: "Invalid car ID"
+                    });
+                }
+
+                const result = await carsCollection.deleteOne({
+                    _id: new ObjectId(id),
+                    ownerEmail: req.user.email
+                });
+
+                if (result.deletedCount === 0) {
+                    return res.status(404).send({
+                        message: "Car not found or you are not the owner"
+                    });
+                }
+
+                res.send({
+                    message: "Car deleted successfully"
+                });
+            } catch (error) {
+                console.error("Delete car error:", error);
+
+                res.status(500).send({
+                    message: "Failed to delete car"
+                });
+            }
+        });
+
         // Start Server
         app.listen(PORT, () => {
             console.log(`Server is running on port ${PORT}`);
