@@ -424,6 +424,88 @@ async function run() {
             });
         });
 
+        // Get Logged-in User Profile
+        app.get('/profile', verifyToken, async (req, res) => {
+            try {
+                const user = await usersCollection.findOne(
+                    { email: req.user.email },
+                    {
+                        projection: {
+                            password: 0
+                        }
+                    }
+                );
+
+                if (!user) {
+                    return res.status(404).send({
+                        message: "User not found"
+                    });
+                }
+
+                res.send(user);
+
+            } catch (error) {
+                console.error("Get profile error:", error);
+
+                res.status(500).send({
+                    message: "Failed to fetch profile"
+                });
+            }
+        });
+
+        // Update Logged-in User Profile
+        app.patch('/profile', verifyToken, async (req, res) => {
+            try {
+                const { name, photoURL } = req.body;
+
+                if (!name || !name.trim()) {
+                    return res.status(400).send({
+                        message: "Name is required"
+                    });
+                }
+
+                if (typeof photoURL !== "string") {
+                    return res.status(400).send({
+                        message: "Invalid profile photo URL"
+                    });
+                }
+
+                const updatedProfile = {
+                    name: name.trim(),
+                    photoURL: photoURL.trim(),
+                    updatedAt: new Date()
+                };
+
+                const result = await usersCollection.updateOne(
+                    { email: req.user.email },
+                    { $set: updatedProfile }
+                );
+
+                if (result.matchedCount === 0) {
+                    return res.status(404).send({
+                        message: "User not found"
+                    });
+                }
+
+                res.send({
+                    message: "Profile updated successfully",
+                    profile: {
+                        name: updatedProfile.name,
+                        email: req.user.email,
+                        photoURL: updatedProfile.photoURL
+                    }
+                });
+
+            } catch (error) {
+                console.error("Update profile error:", error);
+
+                res.status(500).send({
+                    message: "Failed to update profile"
+                });
+            }
+        });
+
+
         // Get cars added by the logged-in user
         app.get('/my-cars', verifyToken, async (req, res) => {
             try {
