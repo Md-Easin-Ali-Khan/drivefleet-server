@@ -1,14 +1,26 @@
+
 // Imports
-const cors = require('cors');
-const express = require('express');
-const dotenv = require('dotenv');
-const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
-const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
-const cookieParser = require('cookie-parser');
+const { initializeApp, cert } = require("firebase-admin/app");
+const { getAuth } = require("firebase-admin/auth");
+const serviceAccount = require("./serviceAccountKey.json");
+
+const cors = require("cors");
+const express = require("express");
+const dotenv = require("dotenv");
+const { MongoClient, ServerApiVersion, ObjectId } = require("mongodb");
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const cookieParser = require("cookie-parser");
 
 // Environment Configuration
 dotenv.config();
+
+// Firebase Admin Initialization
+const firebaseApp = initializeApp({
+    credential: cert(serviceAccount),
+});
+
+const adminAuth = getAuth(firebaseApp);
 
 // App Configuration
 const app = express();
@@ -18,7 +30,7 @@ app.use(cookieParser());
 
 app.use(cors({
     origin: "http://localhost:3000",
-    credentials: true
+    credentials: true,
 }));
 
 const PORT = process.env.PORT || 5000;
@@ -30,34 +42,30 @@ const client = new MongoClient(uri, {
         version: ServerApiVersion.v1,
         strict: true,
         deprecationErrors: true,
-    }
+    },
 });
 
-
+// JWT Verification Middleware
 const verifyToken = (req, res, next) => {
     const token = req.cookies.token;
 
-    // Check if token exists
     if (!token) {
         return res.status(401).send({
-            message: "Unauthorized access"
+            message: "Unauthorized access",
         });
     }
 
-    // Verify JWT
     jwt.verify(token, process.env.JWT_SECRET, (error, decoded) => {
         if (error) {
             return res.status(401).send({
-                message: "Invalid or expired token"
+                message: "Invalid or expired token",
             });
         }
 
         req.user = decoded;
-
         next();
     });
 };
-
 
 // MongoDB Connection
 async function run() {
@@ -68,34 +76,39 @@ async function run() {
 
         console.log("Successfully connected to MongoDB!");
 
-        // Database and Collection
+        // Database and Collections
         const database = client.db("drivefleet");
         const carsCollection = database.collection("cars");
         const usersCollection = database.collection("users");
         const bookingsCollection = database.collection("bookings");
 
         // Root Route
-        app.get('/', (req, res) => {
+        app.get("/", (req, res) => {
             res.send("Server is running fine!");
         });
 
         // Protected Test Route
-        app.get('/protected', verifyToken, (req, res) => {
+        app.get("/protected", verifyToken, (req, res) => {
             res.send({
                 message: "You have accessed a protected route",
-                user: req.user
+                user: req.user,
             });
         });
 
         // User Registration
-        app.post('/register', async (req, res) => {
+        app.post("/register", async (req, res) => {
             try {
                 const { name, email, photoURL, password } = req.body;
 
-                // Validate required fields
-                if (!name || !email || !password) {
+                if (
+                    typeof name !== "string" ||
+                    !name.trim() ||
+                    typeof email !== "string" ||
+                    !email.trim() ||
+                    typeof password !== "string"
+                ) {
                     return res.status(400).send({
-                        message: "Please provide all required fields"
+                        message: "Please provide all required fields",
                     });
                 }
 
@@ -107,20 +120,21 @@ async function run() {
 
                 if (!validPassword) {
                     return res.status(400).send({
-                        message: "Password must contain uppercase, lowercase and at least 6 characters"
+                        message:
+                            "Password must contain uppercase, lowercase and at least 6 characters",
                     });
                 }
 
-                // Check existing user
                 const normalizedEmail = email.trim().toLowerCase();
 
+                // Check existing user
                 const existingUser = await usersCollection.findOne({
-                    email: normalizedEmail
+                    email: normalizedEmail,
                 });
 
                 if (existingUser) {
                     return res.status(409).send({
-                        message: "Email is already registered"
+                        message: "Email is already registered",
                     });
                 }
 
@@ -132,46 +146,52 @@ async function run() {
                     email: normalizedEmail,
                     photoURL: photoURL || "",
                     password: hashedPassword,
-                    createdAt: new Date()
+                    createdAt: new Date(),
                 };
 
                 await usersCollection.insertOne(newUser);
 
                 res.status(201).send({
-                    message: "Registration successful"
+                    message: "Registration successful",
                 });
-
             } catch (error) {
-                console.error(error);
+                console.error("Registration error:", error);
 
                 res.status(500).send({
-                    message: "Registration failed"
+                    message: "Registration failed",
                 });
             }
         });
 
         // User Login
-        app.post('/login', async (req, res) => {
+        app.post("/login", async (req, res) => {
             try {
                 const { email, password } = req.body;
 
-                // Validate required fields
                 if (!email || !password) {
                     return res.status(400).send({
-                        message: "Email and password are required"
+                        message: "Email and password are required",
                     });
                 }
 
-                // Find user
                 const normalizedEmail = email.trim().toLowerCase();
 
+                // Find user
                 const user = await usersCollection.findOne({
-                    email: normalizedEmail
+                    email: normalizedEmail,
                 });
 
                 if (!user) {
                     return res.status(401).send({
-                        message: "Invalid email or password"
+                        message: "Invalid email or password",
+                    });
+                }
+
+                // Google accounts do not have a password
+                if (!user.password) {
+                    return res.status(401).send({
+                        message:
+                            "This account uses Google sign-in. Please continue with Google.",
                     });
                 }
 
@@ -183,7 +203,7 @@ async function run() {
 
                 if (!isPasswordValid) {
                     return res.status(401).send({
-                        message: "Invalid email or password"
+                        message: "Invalid email or password",
                     });
                 }
 
@@ -199,7 +219,7 @@ async function run() {
                     httpOnly: true,
                     secure: process.env.NODE_ENV === "production",
                     sameSite: "lax",
-                    maxAge: 24 * 60 * 60 * 1000
+                    maxAge: 24 * 60 * 60 * 1000,
                 });
 
                 res.status(200).send({
@@ -207,20 +227,104 @@ async function run() {
                     user: {
                         name: user.name,
                         email: user.email,
-                        photoURL: user.photoURL
-                    }
+                        photoURL: user.photoURL || "",
+                    },
                 });
-
             } catch (error) {
-                console.error(error);
+                console.error("Login error:", error);
 
                 res.status(500).send({
-                    message: "Login failed"
+                    message: "Login failed",
                 });
             }
         });
 
-        app.post('/logout', (req, res) => {
+        // Google Login / Registration
+        app.post("/google-login", async (req, res) => {
+            try {
+                const { idToken } = req.body;
+
+                if (!idToken) {
+                    return res.status(400).send({
+                        message: "Google ID token is required",
+                    });
+                }
+
+                // Verify Firebase ID token
+                let decodedToken;
+
+                try {
+                    decodedToken = await adminAuth.verifyIdToken(idToken);
+                } catch (error) {
+                    return res.status(401).send({
+                        message: "Invalid Google authentication token",
+                    });
+                }
+
+                // Verify Google provider and email
+                if (
+                    decodedToken.firebase?.sign_in_provider !== "google.com" ||
+                    !decodedToken.email ||
+                    !decodedToken.email_verified
+                ) {
+                    return res.status(401).send({
+                        message: "Google account verification failed",
+                    });
+                }
+
+                const email = decodedToken.email.trim().toLowerCase();
+
+                // Check whether user already exists
+                let user = await usersCollection.findOne({ email });
+
+                // Create account if it does not exist
+                if (!user) {
+                    user = {
+                        name: decodedToken.name || "DriveFleet User",
+                        email,
+                        photoURL: decodedToken.picture || "",
+                        authProvider: "google",
+                        firebaseUid: decodedToken.uid,
+                        createdAt: new Date(),
+                    };
+
+                    await usersCollection.insertOne(user);
+                }
+
+                // Generate existing DriveFleet JWT
+                const token = jwt.sign(
+                    { email: user.email },
+                    process.env.JWT_SECRET,
+                    { expiresIn: "1d" }
+                );
+
+                // Set HTTPOnly cookie
+                res.cookie("token", token, {
+                    httpOnly: true,
+                    secure: process.env.NODE_ENV === "production",
+                    sameSite: "lax",
+                    maxAge: 24 * 60 * 60 * 1000,
+                });
+
+                res.status(200).send({
+                    message: "Google login successful",
+                    user: {
+                        name: user.name,
+                        email: user.email,
+                        photoURL: user.photoURL || "",
+                    },
+                });
+            } catch (error) {
+                console.error("Google login error:", error);
+
+                res.status(500).send({
+                    message: "Google login failed",
+                });
+            }
+        });
+
+        // Logout
+        app.post("/logout", (req, res) => {
             res.clearCookie("token", {
                 httpOnly: true,
                 secure: process.env.NODE_ENV === "production",
@@ -228,26 +332,26 @@ async function run() {
             });
 
             res.send({
-                message: "Logout successful"
+                message: "Logout successful",
             });
         });
 
         // Get All Cars
-        app.get('/cars', async (req, res) => {
+        app.get("/cars", async (req, res) => {
             try {
                 const cars = await carsCollection.find().toArray();
-
                 res.send(cars);
             } catch (error) {
-                console.error(error);
+                console.error("Get cars error:", error);
+
                 res.status(500).send({
                     message: "Failed to fetch cars",
                 });
             }
         });
 
-
-        app.post('/cars', verifyToken, async (req, res) => {
+        // Add a Car
+        app.post("/cars", verifyToken, async (req, res) => {
             try {
                 const {
                     name,
@@ -258,10 +362,9 @@ async function run() {
                     seatCapacity,
                     location,
                     description,
-                    availability
+                    availability,
                 } = req.body;
 
-                // Validate required fields
                 if (
                     !name ||
                     !brand ||
@@ -273,7 +376,7 @@ async function run() {
                     !description
                 ) {
                     return res.status(400).send({
-                        message: "Please provide all required car information"
+                        message: "Please provide all required car information",
                     });
                 }
 
@@ -289,57 +392,62 @@ async function run() {
                     availability: Boolean(availability),
                     ownerEmail: req.user.email,
                     booking_count: 0,
-                    createdAt: new Date()
+                    createdAt: new Date(),
                 };
 
                 const result = await carsCollection.insertOne(carData);
 
                 res.status(201).send({
                     message: "Car added successfully",
-                    insertedId: result.insertedId
+                    insertedId: result.insertedId,
                 });
-
             } catch (error) {
                 console.error("Add car error:", error);
 
                 res.status(500).send({
-                    message: "Failed to add car"
+                    message: "Failed to add car",
                 });
             }
         });
 
-
         // Get Single Car by ID
-        app.get('/cars/:id', async (req, res) => {
+        app.get("/cars/:id", async (req, res) => {
             try {
                 const id = req.params.id;
 
+                if (!ObjectId.isValid(id)) {
+                    return res.status(400).send({
+                        message: "Invalid car ID",
+                    });
+                }
+
                 const car = await carsCollection.findOne({
-                    _id: new ObjectId(id)
+                    _id: new ObjectId(id),
                 });
 
                 if (!car) {
                     return res.status(404).send({
-                        message: "Car not found"
+                        message: "Car not found",
                     });
                 }
 
                 res.send(car);
-
             } catch (error) {
-                console.error(error);
+                console.error("Get car details error:", error);
+
                 res.status(500).send({
-                    message: "Failed to fetch car details"
+                    message: "Failed to fetch car details",
                 });
             }
         });
 
-        app.post('/bookings', verifyToken, async (req, res) => {
+        // Create Booking
+        app.post("/bookings", verifyToken, async (req, res) => {
             try {
                 const booking = {
                     ...req.body,
                     userEmail: req.user.email,
-                    createdAt: new Date()
+                    createdAt: new Date(),
                 };
 
                 const result = await bookingsCollection.insertOne(booking);
@@ -351,55 +459,59 @@ async function run() {
 
                 res.status(201).send({
                     message: "Booking created successfully",
-                    bookingId: result.insertedId
+                    bookingId: result.insertedId,
                 });
             } catch (error) {
+                console.error("Create booking error:", error);
+
                 res.status(500).send({
-                    message: "Failed to create booking"
+                    message: "Failed to create booking",
                 });
             }
         });
 
-        app.get('/my-bookings', verifyToken, async (req, res) => {
+        // Get My Bookings
+        app.get("/my-bookings", verifyToken, async (req, res) => {
             try {
-                const email = req.user.email;
-
                 const bookings = await bookingsCollection
-                    .find({ userEmail: email })
+                    .find({ userEmail: req.user.email })
                     .toArray();
 
                 res.send(bookings);
             } catch (error) {
+                console.error("Get bookings error:", error);
+
                 res.status(500).send({
-                    message: "Failed to fetch bookings"
+                    message: "Failed to fetch bookings",
                 });
             }
         });
 
-        app.delete('/bookings/:id', verifyToken, async (req, res) => {
+        // Cancel Booking
+        app.delete("/bookings/:id", verifyToken, async (req, res) => {
             try {
                 const id = req.params.id;
 
                 if (!ObjectId.isValid(id)) {
                     return res.status(400).send({
-                        message: "Invalid booking ID"
+                        message: "Invalid booking ID",
                     });
                 }
 
                 const booking = await bookingsCollection.findOne({
                     _id: new ObjectId(id),
-                    userEmail: req.user.email
+                    userEmail: req.user.email,
                 });
 
                 if (!booking) {
                     return res.status(404).send({
-                        message: "Booking not found"
+                        message: "Booking not found",
                     });
                 }
 
                 await bookingsCollection.deleteOne({
                     _id: new ObjectId(id),
-                    userEmail: req.user.email
+                    userEmail: req.user.email,
                 });
 
                 await carsCollection.updateOne(
@@ -408,72 +520,73 @@ async function run() {
                 );
 
                 res.send({
-                    message: "Booking cancelled successfully"
+                    message: "Booking cancelled successfully",
                 });
-
             } catch (error) {
+                console.error("Cancel booking error:", error);
+
                 res.status(500).send({
-                    message: "Failed to cancel booking"
+                    message: "Failed to cancel booking",
                 });
             }
         });
 
-        app.get('/me', verifyToken, (req, res) => {
+        // Get Logged-in User Email
+        app.get("/me", verifyToken, (req, res) => {
             res.send({
-                email: req.user.email
+                email: req.user.email,
             });
         });
 
         // Get Logged-in User Profile
-        app.get('/profile', verifyToken, async (req, res) => {
+        app.get("/profile", verifyToken, async (req, res) => {
             try {
                 const user = await usersCollection.findOne(
                     { email: req.user.email },
                     {
                         projection: {
-                            password: 0
-                        }
+                            password: 0,
+                        },
                     }
                 );
 
                 if (!user) {
                     return res.status(404).send({
-                        message: "User not found"
+                        message: "User not found",
                     });
                 }
 
                 res.send(user);
-
             } catch (error) {
                 console.error("Get profile error:", error);
 
                 res.status(500).send({
-                    message: "Failed to fetch profile"
+                    message: "Failed to fetch profile",
                 });
             }
         });
 
         // Update Logged-in User Profile
-        app.patch('/profile', verifyToken, async (req, res) => {
+        app.patch("/profile", verifyToken, async (req, res) => {
             try {
                 const { name, photoURL } = req.body;
 
-                if (!name || !name.trim()) {
+                if (typeof name !== "string" || !name.trim()) {
                     return res.status(400).send({
-                        message: "Name is required"
+                        message: "Name is required",
                     });
                 }
 
                 if (typeof photoURL !== "string") {
                     return res.status(400).send({
-                        message: "Invalid profile photo URL"
+                        message: "Invalid profile photo URL",
                     });
                 }
 
                 const updatedProfile = {
                     name: name.trim(),
                     photoURL: photoURL.trim(),
-                    updatedAt: new Date()
+                    updatedAt: new Date(),
                 };
 
                 const result = await usersCollection.updateOne(
@@ -483,7 +596,7 @@ async function run() {
 
                 if (result.matchedCount === 0) {
                     return res.status(404).send({
-                        message: "User not found"
+                        message: "User not found",
                     });
                 }
 
@@ -492,46 +605,43 @@ async function run() {
                     profile: {
                         name: updatedProfile.name,
                         email: req.user.email,
-                        photoURL: updatedProfile.photoURL
-                    }
+                        photoURL: updatedProfile.photoURL,
+                    },
                 });
-
             } catch (error) {
                 console.error("Update profile error:", error);
 
                 res.status(500).send({
-                    message: "Failed to update profile"
+                    message: "Failed to update profile",
                 });
             }
         });
 
-
-        // Get cars added by the logged-in user
-        app.get('/my-cars', verifyToken, async (req, res) => {
+        // Get Cars Added by Logged-in User
+        app.get("/my-cars", verifyToken, async (req, res) => {
             try {
-                const email = req.user.email;
-
                 const myCars = await carsCollection
-                    .find({ ownerEmail: email })
+                    .find({ ownerEmail: req.user.email })
                     .toArray();
 
                 res.send(myCars);
             } catch (error) {
                 console.error("Get my cars error:", error);
+
                 res.status(500).send({
-                    message: "Failed to fetch your cars"
+                    message: "Failed to fetch your cars",
                 });
             }
         });
 
-
-        app.put('/cars/:id', verifyToken, async (req, res) => {
+        // Update Car
+        app.put("/cars/:id", verifyToken, async (req, res) => {
             try {
                 const { id } = req.params;
 
                 if (!ObjectId.isValid(id)) {
                     return res.status(400).send({
-                        message: "Invalid car ID"
+                        message: "Invalid car ID",
                     });
                 }
 
@@ -544,7 +654,7 @@ async function run() {
                     seatCapacity,
                     location,
                     description,
-                    availability
+                    availability,
                 } = req.body;
 
                 const updatedCar = {
@@ -556,66 +666,67 @@ async function run() {
                     seatCapacity: Number(seatCapacity),
                     location,
                     description,
-                    availability: availability === true
+                    availability: availability === true,
                 };
 
                 const result = await carsCollection.updateOne(
                     {
                         _id: new ObjectId(id),
-                        ownerEmail: req.user.email
+                        ownerEmail: req.user.email,
                     },
                     {
-                        $set: updatedCar
+                        $set: updatedCar,
                     }
                 );
 
                 if (result.matchedCount === 0) {
                     return res.status(404).send({
-                        message: "Car not found or you are not the owner"
+                        message: "Car not found or you are not the owner",
                     });
                 }
 
                 res.send({
-                    message: "Car updated successfully"
+                    message: "Car updated successfully",
                 });
             } catch (error) {
                 console.error("Update car error:", error);
 
                 res.status(500).send({
-                    message: "Failed to update car"
+                    message: "Failed to update car",
                 });
             }
         });
 
-        app.delete('/cars/:id', verifyToken, async (req, res) => {
+        // Delete Car
+        app.delete("/cars/:id", verifyToken, async (req, res) => {
             try {
                 const { id } = req.params;
 
                 if (!ObjectId.isValid(id)) {
                     return res.status(400).send({
-                        message: "Invalid car ID"
+                        message: "Invalid car ID",
                     });
                 }
 
                 const result = await carsCollection.deleteOne({
                     _id: new ObjectId(id),
-                    ownerEmail: req.user.email
+                    ownerEmail: req.user.email,
                 });
 
                 if (result.deletedCount === 0) {
                     return res.status(404).send({
-                        message: "Car not found or you are not the owner"
+                        message: "Car not found or you are not the owner",
                     });
                 }
 
                 res.send({
-                    message: "Car deleted successfully"
+                    message: "Car deleted successfully",
                 });
             } catch (error) {
                 console.error("Delete car error:", error);
 
                 res.status(500).send({
-                    message: "Failed to delete car"
+                    message: "Failed to delete car",
                 });
             }
         });
